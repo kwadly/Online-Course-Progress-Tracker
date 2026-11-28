@@ -1,0 +1,29 @@
+{
+  "name": "notes-certificates",
+  "version": "1.0.0",
+  "description": "Notes & Certificates service (Lamees) for the Online Course Progress Tracker",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test --test-concurrency=1 tests/api.test.js",
+    "zip": "node scripts/zip-lambda.js"
+  },
+  "keywords": [],
+  "author": "Lamees",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1178.0",
+    "@aws-sdk/client-secrets-manager": "^3.1178.0",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0",
+    "pg": "^8.23.1",
+    "serverless-http": "^4.0.0"
+  },
+  "devDependencies": {
+    "archiver": "^7.0.1"
+  }
+}
