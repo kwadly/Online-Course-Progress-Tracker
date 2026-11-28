@@ -59,3 +59,15 @@ with status-code checks. Use it for the report screenshots.
 - The upload limit (20 per student) and note limits are fixed in code, not configurable.
 - No rate limiting on the API.
 - Through API Gateway on Floci, very large binary downloads have not been measured.
+## Floci Deployment Testing
+
+| Test | Expected | Actual |
+|---|---|---|
+| GET /api/health | 200 | PASS |
+| GET /api/notes | 200 | PASS |
+| GET /api/certificates/:id/download | 200 | PASS |
+
+Deployment: Successful
+Platform: Floci
+Storage: S3
+Runtime: AWS Lambda
