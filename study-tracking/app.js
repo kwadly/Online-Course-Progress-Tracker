@@ -1,5 +1,6 @@
 require('dotenv').config();
 const express = require('express');
+const cors = require('cors');
 
 if (!process.env.JWT_SECRET || !process.env.INTERNAL_API_KEY || !process.env.DATABASE_URL) {
   console.error('DATABASE_URL, JWT_SECRET and INTERNAL_API_KEY must be set');
@@ -17,6 +18,7 @@ const reminderRoutes = require('./routes/reminders');
 const studyPlanRoutes = require('./routes/studyPlans');
 
 const app = express();
+app.use(cors());
 app.use(express.json());
 
 app.get('/api/health', (req, res) => {
