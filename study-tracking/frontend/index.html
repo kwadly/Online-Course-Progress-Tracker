@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study Tracking</title>
+<style>
+:root{--bg:#0f1419;--panel:#171e26;--line:#2a3541;--text:#e6edf3;--muted:#8b98a5;--accent:#3fb9a8;--high:#ef6b6b;--medium:#f0a64a;--low:#e6cf5a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{display:flex;min-height:100vh}
+nav{width:210px;background:var(--panel);border-right:1px solid var(--line);padding:20px 12px;display:flex;flex-direction:column;gap:4px}
+nav h1{font-size:17px;margin:0 8px 16px}
+nav button{background:none;border:0;text-align:left;padding:9px 10px;border-radius:6px;cursor:pointer;color:var(--muted)}
+nav button:hover{background:#1f2933}
+nav button.on{background:#1f2933;color:var(--text);box-shadow:inset 3px 0 0 var(--accent)}
+nav .sp{flex:1}
+main{flex:1;padding:28px;max-width:900px}
+h2{margin:0 0 18px;font-size:22px}
+h3{margin:22px 0 10px;font-size:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+label{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:13px}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-width:150px}
+.btn{background:var(--accent);color:#06201c;border:0;border-radius:6px;padding:9px 16px;font-weight:600;cursor:pointer}
+.btn.ghost{background:none;color:var(--text);border:1px solid var(--line)}
+.msg{margin:10px 0;padding:9px 12px;border-radius:6px;font-size:14px}
+.msg.err{background:#3a1d1f;color:#ffb3b3}
+.msg.ok{background:#173229;color:#9fe3cf}
+.bar{height:8px;background:#26313c;border-radius:4px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--accent)}
+.muted{color:var(--muted)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:500;font-size:13px}
+.tag{display:inline-block;padding:1px 9px;border-radius:10px;font-size:12px;border:1px solid currentColor}
+.high{color:var(--high)}.medium{color:var(--medium)}.low{color:var(--low)}
+.over{color:var(--high)}
+.big{font-size:30px;font-weight:700}
+.login{max-width:360px;margin:12vh auto;padding:0 16px}
+@media(max-width:700px){.app{flex-direction:column}nav{width:auto;flex-direction:row;flex-wrap:wrap}nav h1{width:100%}main{padding:16px}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// Addresses
+const AUTH_API = 'http://localhost:3000/api';   // Khaled: login
+// Mohammed: Study Tracking through the Floci API Gateway (API Gateway -> Lambda)
+const STUDY_API = 'http://localhost:4566/restapis/6c90a99282/$default/_user_request_/api';
+// For local testing instead, use: 'http://localhost:3002/api'
+
+let token = null, user = null, page = 'dashboard';
+const root = document.getElementById('root');
+
+function el(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else n[k] = v;
+  }
+  for (const c of kids.flat()) if (c != null) n.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return n;
+}
+
+async function call(base, path, method = 'GET', body) {
+  const headers = {};
+  if (body) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = 'Bearer ' + token;
+  let res;
+  try { res = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
+  catch (e) { throw new Error('Cannot reach the server. Check that it is running.'); }
+  const data = await res.json().catch(() => null);
+  if (res.status === 401 && token) { logout(); throw new Error('Session expired. Log in again.'); }
+  if (!res.ok) throw new Error((data && data.error) || 'Request failed (' + res.status + ')');
+  return data;
+}
+const study = (p, m, b) => call(STUDY_API, p, m, b);
+
+function note(box, text, ok) { box.replaceChildren(el('div', { class: 'msg ' + (ok ? 'ok' : 'err') }, text)); }
+function fmtDate(d) { return d ? String(d).slice(0, 10) : ''; }
+function fmtTime(d) { return d ? new Date(d).toLocaleString() : ''; }
+
+function logout() { token = null; user = null; renderLogin(); }
+
+function renderLogin(msg) {
+  const out = el('div');
+  const email = el('input', { type: 'email', autocomplete: 'username' });
+  const pw = el('input', { type: 'password', autocomplete: 'current-password' });
+  const submit = async () => {
+    try {
+      const d = await call(AUTH_API, '/auth/login', 'POST', { email: email.value.trim(), password: pw.value });
+      token = d.token; user = d.user || {};
+      if (user.role && user.role !== 'student') { logout(); return renderLogin('These pages are for students. Log in with a student account.'); }
+      renderApp();
+    } catch (e) { note(out, e.message); }
+  };
+  pw.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+  root.replaceChildren(el('div', { class: 'login' },
+    el('h2', {}, 'Study Tracking'),
+    el('p', { class: 'muted' }, 'Log in to see your study time, deadlines and reminders.'),
+    el('div', { class: 'card' },
+      el('label', {}, 'Email', email), el('br'),
+      el('label', {}, 'Password', pw), el('br'),
+      el('button', { class: 'btn', onclick: submit }, 'Log in'), out)));
+  if (msg) note(out, msg);
+}
+
+const pages = {
+  dashboard: ['Dashboard', renderDashboard],
+  sessions: ['Study sessions', renderSessions],
+  goal: ['Weekly goal', renderGoal],
+  reminders: ['Reminders', renderReminders],
+  plan: ['Study plan', renderPlan],
+};
+
+function renderApp() {
+  const main = el('main');
+  const nav = el('nav', {}, el('h1', {}, 'Study Tracking'));
+  for (const [key, [label]] of Object.entries(pages)) {
+    nav.append(el('button', { class: key === page ? 'on' : '', onclick: () => { page = key; renderApp(); } }, label));
+  }
+  nav.append(el('div', { class: 'sp' }), el('button', { onclick: logout }, 'Log out'));
+  root.replaceChildren(el('div', { class: 'app' }, nav, main));
+  main.append(el('h2', {}, pages[page][0]));
+  const body = el('div');
+  main.append(body);
+  pages[page][1](body);
+}
+
+async function renderDashboard(box) {
+  try {
+    const d = await study('/dashboard');
+    const w = d.weekly;
+    box.append(el('div', { class: 'card' },
+      el('div', { class: 'muted' }, 'This week'),
+      el('div', { class: 'big' }, w.hours_studied + ' h'),
+      el('div', { class: 'muted' }, w.goal_hours == null ? 'No weekly goal yet. Set one in Weekly goal.' : w.percent_of_goal + '% of your ' + w.goal_hours + ' h goal'),
+      w.goal_hours == null ? null : el('div', { class: 'bar' }, el('i', { style: 'width:' + Math.min(w.percent_of_goal, 100) + '%' }))));
+    box.append(el('h3', {}, 'Progress'));
+    if (!d.progress.length) box.append(el('p', { class: 'muted' }, 'You are not enrolled in any course yet.'));
+    for (const c of d.progress) {
+      box.append(el('div', { class: 'card' },
+        el('strong', {}, c.title),
+        el('div', { class: 'muted' }, c.completed_modules + ' of ' + c.total_modules + ' modules, ' + c.percent + '%'),
+        el('div', { class: 'bar' }, el('i', { style: 'width:' + c.percent + '%' }))));
+    }
+    box.append(el('h3', {}, 'Upcoming deadlines'));
+    if (!d.upcoming_deadlines.length) box.append(el('p', { class: 'muted' }, 'No deadlines coming up.'));
+    else {
+      const t = el('table', {}, el('tr', {}, el('th', {}, 'Module'), el('th', {}, 'Course'), el('th', {}, 'Due')));
+      for (const m of d.upcoming_deadlines) {
+        t.append(el('tr', {}, el('td', {}, m.module_title), el('td', {}, m.course_title),
+          el('td', { class: m.overdue ? 'over' : '' }, fmtDate(m.due_date) + (m.overdue ? ' (overdue)' : ''))));
+      }
+      box.append(el('div', { class: 'card' }, t));
+    }
+  } catch (e) { note(box, e.message); }
+}
+
+async function renderSessions(box) {
+  const out = el('div'), list = el('div');
+  let courses = [];
+  try { courses = (await study('/dashboard')).progress; } catch (e) { note(out, e.message); }
+  const course = el('select', {}, courses.length ? courses.map((c) => el('option', { value: c.course_id }, c.title)) : el('option', { value: '' }, 'No enrolled courses'));
+  const mins = el('input', { type: 'number', min: 1, step: 1, value: 30 });
+  const load = async () => {
+    try {
+      const rows = await study('/study-sessions');
+      if (!rows.length) return list.replaceChildren(el('p', { class: 'muted' }, 'No sessions yet. Log your first one above.'));
+      const t = el('table', {}, el('tr', {}, el('th', {}, 'When'), el('th', {}, 'Course'), el('th', {}, 'Minutes')));
+      const names = Object.fromEntries(courses.map((c) => [c.course_id, c.title]));
+      for (const r of rows) t.append(el('tr', {}, el('td', {}, fmtTime(r.studied_at)), el('td', {}, names[r.course_id] || 'Course ' + r.course_id), el('td', {}, r.minutes)));
+      list.replaceChildren(el('div', { class: 'card' }, t));
+    } catch (e) { note(list, e.message); }
+  };
+  const save = async () => {
+    try {
+      await study('/study-sessions', 'POST', { course_id: Number(course.value), minutes: Number(mins.value) });
+      note(out, 'Session saved.', true); load();
+    } catch (e) { note(out, e.message); }
+  };
+  box.append(el('div', { class: 'card' }, el('div', { class: 'row' },
+    el('label', {}, 'Course', course), el('label', {}, 'Minutes', mins), el('button', { class: 'btn', onclick: save }, 'Save session')), out), list);
+  load();
+}
+
+async function renderGoal(box) {
+  const out = el('div'), sum = el('div');
+  const hours = el('input', { type: 'number', min: 0.1, max: 168, step: 0.1 });
+  const load = async () => {
+    try {
+      try { hours.value = (await study('/weekly-goal')).hours_per_week; } catch (e) { hours.value = ''; }
+      const s = await study('/study/weekly-summary');
+      sum.replaceChildren(el('h3', {}, 'This week'), el('div', { class: 'card' },
+        el('div', {}, s.total_minutes + ' minutes studied' + (s.goal_minutes == null ? '' : ' of ' + s.goal_minutes)),
+        s.goal_minutes == null ? el('div', { class: 'muted' }, 'Set a goal to see your progress.') : el('div', { class: 'muted' }, s.percent_of_goal + '% done, ' + s.remaining_minutes + ' minutes left'),
+        s.goal_minutes == null ? null : el('div', { class: 'bar' }, el('i', { style: 'width:' + Math.min(s.percent_of_goal, 100) + '%' })),
+        s.by_course.length ? el('div', { class: 'muted' }, 'By course: ' + s.by_course.map((c) => 'course ' + c.course_id + ': ' + c.minutes + ' min').join(', ')) : null));
+    } catch (e) { note(sum, e.message); }
+  };
+  const save = async () => {
+    try { await study('/weekly-goal', 'PUT', { hours_per_week: Number(hours.value) }); note(out, 'Goal saved.', true); load(); }
+    catch (e) { note(out, e.message); }
+  };
+  box.append(el('div', { class: 'card' }, el('div', { class: 'row' },
+    el('label', {}, 'Hours per week (up to one decimal)', hours), el('button', { class: 'btn', onclick: save }, 'Save goal')), out), sum);
+  load();
+}
+
+async function renderReminders(box) {
+  const list = el('div');
+  const type = el('select', {}, el('option', { value: '' }, 'All reminders'), el('option', { value: 'at_risk_alert' }, 'At-risk alerts'), el('option', { value: 'deadline_reminder' }, 'Deadline reminders'));
+  const load = async () => {
+    try {
+      const rows = await study('/reminders' + (type.value ? '?type=' + type.value : ''));
+      if (!rows.length) return list.replaceChildren(el('p', { class: 'muted' }, 'No reminders. They appear when a deadline is within 7 days.'));
+      list.replaceChildren(...rows.map((r) => el('div', { class: 'card' },
+        el('div', { class: 'row' },
+          el('strong', {}, r.module_title), el('span', { class: 'muted' }, r.course_title),
+          r.type === 'at_risk_alert' ? el('span', { class: 'tag ' + r.risk_level }, 'At risk: ' + r.risk_level) : el('span', { class: 'tag muted' }, 'Deadline reminder')),
+        el('div', { class: 'muted' }, 'Due ' + fmtDate(r.due_date) + ', ' + r.status + ' ' + fmtTime(r.remind_at)))));
+    } catch (e) { note(list, e.message); }
+  };
+  type.addEventListener('change', load);
+  box.append(el('div', { class: 'card' }, el('label', {}, 'Show', type)), list);
+  load();
+}
+
+function showPlan(box, p) {
+  const t = el('table', {}, el('tr', {}, el('th', {}, 'Course'), el('th', {}, 'Planned minutes'), el('th', {}, 'Modules left'), el('th', {}, 'Days to deadline')));
+  for (const c of p.plan) t.append(el('tr', {}, el('td', {}, c.title), el('td', {}, c.planned_minutes),
+    el('td', {}, c.remaining_modules == null ? '' : c.remaining_modules), el('td', { class: c.days_to_deadline < 0 ? 'over' : '' }, c.days_to_deadline == null ? '' : c.days_to_deadline)));
+  box.replaceChildren(el('div', { class: 'card' }, el('div', { class: 'muted' }, 'Week starting ' + fmtDate(p.week_start)), el('div', {}, p.total_minutes + ' minutes in total'), t));
+}
+
+async function renderPlan(box) {
+  const out = el('div'), view = el('div');
+  const gen = async () => {
+    try { showPlan(view, await study('/study-plans/generate', 'POST')); note(out, 'Plan updated.', true); }
+    catch (e) { note(out, e.message); }
+  };
+  box.append(el('div', { class: 'card' }, el('p', { class: 'muted' }, 'The plan splits your weekly goal across your courses. Courses with closer deadlines and more modules left get more time.'),
+    el('button', { class: 'btn', onclick: gen }, 'Generate plan'), out), view);
+  try { showPlan(view, await study('/study-plans/current')); }
+  catch (e) { view.replaceChildren(el('p', { class: 'muted' }, 'No plan for this week yet. Generate one above.')); }
+}
+
+renderLogin();
+</script>
+</body>
+</html>
