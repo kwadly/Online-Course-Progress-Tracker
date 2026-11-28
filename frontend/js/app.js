@@ -56,8 +56,16 @@ function setActive(key) {
 function buildMenu() {
   menu.replaceChildren();
   const items = [['courses', 'Courses', coursesView]];
-  if (isRole('student')) items.push(['learning', 'My learning', myLearningView]);
-  if (isRole('student')) items.push(['upcoming', 'Upcoming', upcomingView]);
+  if (isRole('student')) {
+  items.push(['learning', 'My learning', myLearningView]);
+  items.push(['upcoming', 'Upcoming', upcomingView]);
+  items.push(['dashboard', 'Dashboard', dashboardView]);
+  items.push(['study', 'Study log', studyLogView]);
+  items.push(['goal', 'Weekly goal', goalView]);
+  items.push(['plan', 'Study plan', planView]);
+  items.push(['reminders', 'Reminders', remindersView]);
+}
+
   if (isRole('instructor')) items.push(['mine', 'My courses', instructorView]);
   items.forEach(([key, label, fn]) => menu.append(el('button', {
     id: 'nav-' + key, className: 'nav-item', textContent: label,
